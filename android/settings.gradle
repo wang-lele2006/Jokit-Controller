@@ -14,9 +14,11 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven { url 'https://maven.aliyun.com/repository/google' }
-        maven { url 'https://maven.aliyun.com/repository/public' }
-        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        if (System.getenv("CI") != "true") {
+            maven { url 'https://maven.aliyun.com/repository/google' }
+            maven { url 'https://maven.aliyun.com/repository/public' }
+            maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        }
     }
 }
 
@@ -27,3 +29,50 @@ plugins {
 }
 
 include ":app"
+
+// 在初始化阶段预修补旧版第三方插件（如 flutter_bluetooth_serial 0.4.0）的 AGP 8.6 / Release 资源兼容问题
+def pluginsDepsFile = file("../.flutter-plugins-dependencies")
+if (pluginsDepsFile.exists()) {
+    try {
+        def json = new groovy.json.JsonSlurper().parseText(pluginsDepsFile.getText("UTF-8"))
+        def androidPlugins = json?.plugins?.android
+        if (androidPlugins instanceof List) {
+            androidPlugins.each { plugin ->
+                def pluginPath = plugin?.path?.toString()
+                if (pluginPath) {
+                    def pluginAndroidDir = new File(pluginPath, "android")
+                    def manifestFile = new File(pluginAndroidDir, "src/main/AndroidManifest.xml")
+                    def extractedPkg = null
+                    if (manifestFile.exists()) {
+                        def mText = manifestFile.getText("UTF-8")
+                        def matcher = (mText =~ /package\s*=\s*"([^"]+)"/)
+                        if (matcher.find()) {
+                            extractedPkg = matcher.group(1)
+                            println "[settings.gradle] Stripping legacy package='${extractedPkg}' from ${manifestFile}"
+                            manifestFile.setText(mText.replaceAll(/package\s*=\s*"[^"]*"/, ""), "UTF-8")
+                        }
+                    }
+                    def gradleFile = new File(pluginAndroidDir, "build.gradle")
+                    if (gradleFile.exists()) {
+                        def gText = gradleFile.getText("UTF-8")
+                        def updated = gText
+                            .replace("jcenter()", "mavenCentral()")
+                            .replaceAll(/compileSdkVersion\s+\d+/, "compileSdk 36")
+                            .replaceAll(/compileSdk\s+3[0-4]\b/, "compileSdk 36")
+                            .replaceAll(/buildToolsVersion\s+['"][^'"]+['"]/, "")
+                        if (!updated.contains("namespace") && (plugin?.name == "flutter_bluetooth_serial" || extractedPkg != null)) {
+                            def ns = extractedPkg ?: "io.github.edufolly.flutterbluetoothserial"
+                            updated = updated.replaceFirst(/android\s*\{/, "android {\n    namespace '${ns}'")
+                        }
+                        if (updated != gText) {
+                            println "[settings.gradle] Patched legacy Gradle config in ${gradleFile}"
+                            gradleFile.setText(updated, "UTF-8")
+                        }
+                    }
+                }
+            }
+        }
+    } catch (Exception e) {
+        println "[settings.gradle] Warning while pre-patching plugins: ${e.message}"
+    }
+}

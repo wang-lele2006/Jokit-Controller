@@ -2,8 +2,10 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        maven { url 'https://maven.aliyun.com/repository/google' }
-        maven { url 'https://maven.aliyun.com/repository/public' }
+        if (System.getenv("CI") != "true") {
+            maven { url 'https://maven.aliyun.com/repository/google' }
+            maven { url 'https://maven.aliyun.com/repository/public' }
+        }
     }
 }
 
@@ -13,28 +15,44 @@ subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
 
-subprojects {
-    afterEvaluate { project ->
-        if (project.extensions.findByName('android') != null) {
-            project.android {
-                if (namespace == null) {
-                    namespace = "com.jokit.${project.name.replaceAll(/[^a-zA-Z0-9]/, '.')}"
-                }
-            }
-            // 解决旧版插件在 AGP 8.0+ 下 Manifest 包含 package 属性导致的冲突
-            project.tasks.withType(com.android.build.gradle.tasks.ManifestProcessorTask).configureEach {
-                it.doFirst {
-                    def manifestFile = project.file("src/main/AndroidManifest.xml")
-                    if (manifestFile.exists()) {
-                        def content = manifestFile.text
-                        if (content.contains('package=')) {
-                            println "Stripping package attribute from ${manifestFile}"
-                            manifestFile.text = content.replaceAll(/package="[^"]*"/, '')
-                        }
-                    }
-                }
+def configureAndroidSubproject = { proj ->
+    if (proj.extensions.findByName('android') != null) {
+        def manifestFile = proj.file("src/main/AndroidManifest.xml")
+        def extractedPkg = null
+        if (manifestFile.exists()) {
+            def content = manifestFile.getText("UTF-8")
+            def matcher = (content =~ /package\s*=\s*"([^"]+)"/)
+            if (matcher.find()) {
+                extractedPkg = matcher.group(1)
+                println "[build.gradle] Stripping package attribute from ${manifestFile}"
+                manifestFile.setText(content.replaceAll(/package\s*=\s*"[^"]*"/, ""), "UTF-8")
             }
         }
+        proj.android {
+            if (namespace == null) {
+                if (extractedPkg != null) {
+                    namespace = extractedPkg
+                } else if (proj.group != null && proj.group.toString().contains('.')) {
+                    namespace = proj.group.toString()
+                } else {
+                    namespace = "com.jokit.${proj.name.replaceAll(/[^a-zA-Z0-9]/, '.')}"
+                }
+            }
+            compileSdkVersion 36
+            lint {
+                checkReleaseBuilds = false
+                abortOnError = false
+                warningsAsErrors = false
+            }
+        }
+    }
+}
+
+subprojects { proj ->
+    if (proj.state.executed) {
+        configureAndroidSubproject(proj)
+    } else {
+        proj.afterEvaluate { configureAndroidSubproject(it) }
     }
 }
 

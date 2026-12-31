@@ -19,11 +19,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Flutter Stable
         uses: subosito/flutter-action@v2
@@ -46,9 +46,22 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build Release APK
+        shell: bash
         run: |
-          flutter build apk --release
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee build_apk.log
           cp build/app/outputs/flutter-apk/app-release.apk Jokit_Controller_11rads.apk
+
+      - name: Publish Diagnostic Log on Failure
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ci-build-log
+          prerelease: true
+          name: "CI Diagnostic Log"
+          body: "Diagnostic build log attached."
+          files: build_apk.log
+          overwrite_files: true
 
       - name: Upload Compiled APK Artifact
         uses: actions/upload-artifact@v4
