@@ -1,0 +1,47 @@
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+    }
+}
+
+rootProject.buildDir = '../build'
+
+subprojects {
+    project.buildDir = "${rootProject.buildDir}/${project.name}"
+}
+
+subprojects {
+    afterEvaluate { project ->
+        if (project.extensions.findByName('android') != null) {
+            project.android {
+                if (namespace == null) {
+                    namespace = "com.jokit.${project.name.replaceAll(/[^a-zA-Z0-9]/, '.')}"
+                }
+            }
+            // 解决旧版插件在 AGP 8.0+ 下 Manifest 包含 package 属性导致的冲突
+            project.tasks.withType(com.android.build.gradle.tasks.ManifestProcessorTask).configureEach {
+                it.doFirst {
+                    def manifestFile = project.file("src/main/AndroidManifest.xml")
+                    if (manifestFile.exists()) {
+                        def content = manifestFile.text
+                        if (content.contains('package=')) {
+                            println "Stripping package attribute from ${manifestFile}"
+                            manifestFile.text = content.replaceAll(/package="[^"]*"/, '')
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+subprojects {
+    project.evaluationDependsOn(':app')
+}
+
+tasks.register("clean", Delete) {
+    delete rootProject.buildDir
+}

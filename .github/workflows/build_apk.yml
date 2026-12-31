@@ -1,0 +1,73 @@
+name: Build Jokit Controller APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build Android APK (11 rad/s Dual-Mode Fixed Speed)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter Stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Clean Windows local.properties & fix gradlew permissions
+        run: |
+          rm -f android/local.properties
+          if [ -f android/gradlew ]; then
+            sed -i 's/\r$//' android/gradlew
+            chmod +x android/gradlew
+          fi
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart sources
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build Release APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk Jokit_Controller_11rads.apk
+
+      - name: Upload Compiled APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jokit_Controller_11rads_APK
+          path: Jokit_Controller_11rads.apk
+          if-no-files-found: error
+
+      - name: Publish Direct-Download APK to GitHub Releases
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0-11rads
+          name: "Jokit Controller v2.0 (RM6623 11rad/s 双模定速+自动移杆版)"
+          body: |
+            ### 更新内容
+            - 左摇杆上下独占调速（上限 `11.0 rad/s`，上推顺时针 / 下拉逆时针，彻底屏蔽右摇杆重复动作）
+            - 摇杆界面新增 **定值速度输入胶囊 + 右侧悬浮数字小键盘**，确认后左摇杆球自动平滑移位锁定并持续下发精确速度
+            - `SERIAL` 终端界面新增快捷定值预设芯片与后台遥测过滤开关
+            - 直接点击下方 **`Jokit_Controller_11rads.apk`** 即可下载安装到 Android 手机
+          files: Jokit_Controller_11rads.apk
+          overwrite_files: true
