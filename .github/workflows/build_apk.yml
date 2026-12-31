@@ -25,9 +25,10 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Flutter Stable
+      - name: Set up Flutter 3.41.7
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.41.7'
           channel: 'stable'
           cache: true
 
@@ -69,6 +70,13 @@ jobs:
           name: Jokit_Controller_11rads_APK
           path: Jokit_Controller_11rads.apk
           if-no-files-found: error
+
+      - name: Clean up temporary diagnostic release if present
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete ci-build-log --cleanup-tag --yes || true
 
       - name: Publish Direct-Download APK to GitHub Releases
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
